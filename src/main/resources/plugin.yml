@@ -1,0 +1,20 @@
+name: StaffDesk
+version: '0.1.0'
+main: dev.xzudev.staffdesk.StaffDeskPlugin
+api-version: '1.21.11'
+author: XzuDev
+description: Staff management foundation for Paper servers.
+commands:
+  staffdesk:
+    description: Access StaffDesk information and administration.
+    usage: /staffdesk [help|version|reload]
+permissions:
+  staffdesk.help:
+    description: View available StaffDesk commands.
+    default: true
+  staffdesk.version:
+    description: View the installed StaffDesk version.
+    default: true
+  staffdesk.reload:
+    description: Reload StaffDesk configuration and messages.
+    default: op

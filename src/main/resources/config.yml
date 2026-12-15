@@ -1,0 +1,2 @@
+# Prefix prepended to StaffDesk chat messages. Use '' to disable.
+message-prefix: '[StaffDesk] '
