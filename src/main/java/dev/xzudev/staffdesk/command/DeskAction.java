@@ -8,14 +8,14 @@ import java.util.function.Predicate;
 
 /** Single catalogue for dispatch, permissions, help and completion. */
 public enum DeskAction {
-    HELP, VERSION, RELOAD;
+    HELP, VERSION, RELOAD, GUI;
 
     public String label() {
         return name().toLowerCase(Locale.ROOT);
     }
 
     public String permission() {
-        return "staffdesk." + label();
+        return this == GUI ? "staffdesk.reports" : "staffdesk." + label();
     }
 
     public static Optional<DeskAction> parse(String[] arguments) {

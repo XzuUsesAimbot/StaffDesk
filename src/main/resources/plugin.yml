@@ -1,13 +1,13 @@
 name: StaffDesk
-version: '0.2.0'
+version: '0.3.0'
 main: dev.xzudev.staffdesk.StaffDeskPlugin
 api-version: '1.21.11'
 author: XzuDev
 description: Staff management and player reporting for Paper servers.
 commands:
   staffdesk:
-    description: Access StaffDesk information and administration.
-    usage: /staffdesk [help|version|reload]
+    description: Access StaffDesk information, dashboard and administration.
+    usage: /staffdesk [help|version|reload|gui]
   report:
     description: Report a player to the staff team.
     usage: /report <player> <reason>
@@ -30,7 +30,7 @@ permissions:
     description: Submit player reports.
     default: true
   staffdesk.reports:
-    description: List and view reports.
+    description: List and view reports using commands or the staff dashboard.
     default: op
   staffdesk.reports.close:
     description: Close reports when granted staffdesk.reports access.

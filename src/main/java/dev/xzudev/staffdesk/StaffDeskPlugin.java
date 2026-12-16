@@ -3,6 +3,7 @@ package dev.xzudev.staffdesk;
 import dev.xzudev.staffdesk.command.ReportCommand;
 import dev.xzudev.staffdesk.command.StaffDeskCommand;
 import dev.xzudev.staffdesk.config.SettingsService;
+import dev.xzudev.staffdesk.gui.Dashboard;
 import dev.xzudev.staffdesk.report.ReportStore;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabExecutor;
@@ -17,6 +18,8 @@ import java.util.Objects;
 import java.util.logging.Level;
 
 public final class StaffDeskPlugin extends JavaPlugin {
+    private Dashboard dashboard;
+
     @Override
     public void onEnable() {
         String version = getPluginMeta().getVersion();
@@ -27,7 +30,8 @@ public final class StaffDeskPlugin extends JavaPlugin {
             SettingsService settings = new SettingsService(directory);
             ReportStore store = new ReportStore(directory, Clock.systemUTC());
             ReportCommand reporting = new ReportCommand(settings, store, getServer(), getLogger());
-            register("staffdesk", new StaffDeskCommand(settings, version, getLogger()));
+            dashboard = new Dashboard(this, settings, store);
+            register("staffdesk", new StaffDeskCommand(settings, version, getLogger(), dashboard::open));
             register("report", reporting);
             register("reports", reporting);
             getLogger().info("StaffDesk " + version + " ready. Settings and reports loaded.");
@@ -45,6 +49,7 @@ public final class StaffDeskPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (dashboard != null) dashboard.shutdown();
         getLogger().info("StaffDesk stopped.");
     }
 }

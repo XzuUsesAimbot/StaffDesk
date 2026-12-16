@@ -2,6 +2,7 @@ help-header: 'Available StaffDesk commands:'
 help-help: '/staffdesk help - Show available commands.'
 help-version: '/staffdesk version - Show the installed version.'
 help-reload: '/staffdesk reload - Reload configuration and messages.'
+help-gui: '/staffdesk gui - Open the staff dashboard.'
 version: 'StaffDesk {version} by XzuDev.'
 reloaded: 'Configuration and messages reloaded.'
 reload-failed: 'Reload failed. Previous settings remain active; see the server log.'
@@ -28,3 +29,36 @@ report-row: '#{id} [{status}] {reporter} reported {target}.'
 report-detail: '#{id} [{status}] {time} | {reporter} ({reporter_uuid}) reported {target} ({target_uuid}): {reason}'
 report-status-open: 'open'
 report-status-closed: 'closed'
+
+# Inventory titles, button labels and report detail text.
+gui-player-only: 'Only players can open the staff dashboard.'
+gui-dashboard: 'StaffDesk | Dashboard'
+gui-open: 'Open reports'
+gui-closed: 'Closed reports'
+gui-count: 'Reports: {count}'
+gui-detail: 'Report details'
+gui-confirmation: 'Confirm closure'
+gui-reporter: 'Reported by: {name}'
+gui-target: 'Reported player: {name}'
+gui-reason: 'Reason:'
+gui-back: 'Back'
+gui-refresh: 'Refresh view'
+gui-exit: 'Close menu'
+gui-empty: 'No reports in this category'
+gui-previous: 'Previous page'
+gui-next: 'Next page'
+gui-resolve: 'Review closure'
+gui-confirm: 'Confirm: close report'
+
+# Paper item material names. Invalid materials fall back to the built-in icon.
+icon-open: LIME_DYE
+icon-closed: GRAY_DYE
+icon-entry: PAPER
+icon-back: ARROW
+icon-refresh: SUNFLOWER
+icon-exit: BARRIER
+icon-empty: GLASS_PANE
+icon-previous: ARROW
+icon-next: ARROW
+icon-resolve: RED_DYE
+icon-confirm: LIME_DYE

@@ -6,9 +6,11 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.entity.Player;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -16,11 +18,13 @@ public final class StaffDeskCommand implements TabExecutor {
     private final SettingsService settings;
     private final String version;
     private final Logger logger;
+    private final Consumer<Player> openDashboard;
 
-    public StaffDeskCommand(SettingsService settings, String version, Logger logger) {
+    public StaffDeskCommand(SettingsService settings, String version, Logger logger, Consumer<Player> openDashboard) {
         this.settings = settings;
         this.version = version;
         this.logger = logger;
+        this.openDashboard = openDashboard;
     }
 
     @Override
@@ -37,6 +41,10 @@ public final class StaffDeskCommand implements TabExecutor {
             return true;
         }
         switch (action) {
+            case GUI -> {
+                if (sender instanceof Player player) openDashboard.accept(player);
+                else sender.sendMessage(messages.message("gui-player-only"));
+            }
             case HELP -> {
                 sender.sendMessage(messages.message("help-header"));
                 for (String label : DeskAction.visible("", sender::hasPermission)) {

@@ -18,12 +18,21 @@ class DeskActionTest {
     void acceptsKnownActionsWithoutCaseSensitivity() {
         assertEquals(Optional.of(DeskAction.VERSION), DeskAction.parse(new String[]{"VeRsIoN"}));
         assertEquals(Optional.of(DeskAction.RELOAD), DeskAction.parse(new String[]{"reload"}));
+        assertEquals(Optional.of(DeskAction.GUI), DeskAction.parse(new String[]{"GuI"}));
     }
 
     @Test
     void rejectsUnknownActionsAndUnexpectedArguments() {
         assertTrue(DeskAction.parse(new String[]{"delete"}).isEmpty());
         assertTrue(DeskAction.parse(new String[]{"reload", "all"}).isEmpty());
+        assertTrue(DeskAction.parse(new String[]{"gui", "close"}).isEmpty());
+    }
+
+    @Test
+    void guiUsesExistingReportsPermission() {
+        assertEquals("staffdesk.reports", DeskAction.GUI.permission());
+        assertEquals(List.of("gui"), DeskAction.visible("G", "staffdesk.reports"::equals));
+        assertTrue(DeskAction.visible("g", "staffdesk.gui"::equals).isEmpty());
     }
 
     @Test
