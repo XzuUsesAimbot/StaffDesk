@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Immutable snapshot: callers replace it only after both files validate. */
-public record DeskSettings(String prefix, Map<String, String> messages) {
+public record DeskSettings(String prefix, Map<String, String> messages, int cooldownSeconds) {
     private static final List<String> REQUIRED = List.of("help-header", "help-help", "help-version",
             "help-reload", "version", "reloaded", "reload-failed", "no-permission", "invalid-command");
 
@@ -21,13 +21,26 @@ public record DeskSettings(String prefix, Map<String, String> messages) {
     }
 
     public static DeskSettings load(Path directory) throws IOException, InvalidConfigurationException {
-        String prefix = string(read(directory.resolve("config.yml")), "message-prefix", "config.yml");
+        var config = read(directory.resolve("config.yml"));
+        String prefix = string(config, "message-prefix", "config.yml");
+        Object cooldown = config.get("report-cooldown-seconds", 60);
+        if (!(cooldown instanceof Integer seconds) || seconds < 0) {
+            throw new InvalidConfigurationException("config.yml: report-cooldown-seconds must be a nonnegative integer");
+        }
         YamlConfiguration language = read(directory.resolve("messages.yml"));
         Map<String, String> messages = new HashMap<>();
-        for (String key : REQUIRED) {
-            messages.put(key, string(language, key, "messages.yml"));
+        for (String key : REQUIRED) messages.put(key, string(language, key, "messages.yml"));
+        // Existing 0.1 installations need not overwrite their customized language files.
+        try (var resource = DeskSettings.class.getResourceAsStream("/messages.yml")) {
+            if (resource == null) throw new IOException("Missing bundled messages.yml");
+            var defaults = new YamlConfiguration();
+            defaults.loadFromString(new String(resource.readAllBytes(), StandardCharsets.UTF_8));
+            for (String key : defaults.getKeys(false)) {
+                if (!messages.containsKey(key)) messages.put(key, language.contains(key)
+                        ? string(language, key, "messages.yml") : string(defaults, key, "bundled messages.yml"));
+            }
         }
-        return new DeskSettings(prefix, messages);
+        return new DeskSettings(prefix, messages, seconds);
     }
 
     public String message(String key) {

@@ -1,2 +1,5 @@
 # Prefix prepended to StaffDesk chat messages. Use '' to disable.
 message-prefix: '[StaffDesk] '
+
+# Minimum seconds between successful reports by the same player. 0 disables the cooldown.
+report-cooldown-seconds: 60

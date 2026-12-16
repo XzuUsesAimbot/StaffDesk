@@ -3,9 +3,9 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>dev.xzudev</groupId>
   <artifactId>staffdesk</artifactId>
-  <version>0.1.0</version>
+  <version>0.2.0</version>
   <name>StaffDesk</name>
-  <description>Staff management foundation for Paper servers.</description>
+  <description>Staff management and player reporting for Paper servers.</description>
   <licenses><license><name>GNU General Public License v3.0</name><url>https://www.gnu.org/licenses/gpl-3.0.html</url></license></licenses>
   <developers><developer><id>XzuDev</id><name>XzuDev</name></developer></developers>
   <properties>
