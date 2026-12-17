@@ -1,6 +1,7 @@
 package dev.xzudev.staffdesk.profile;
 
 import dev.xzudev.staffdesk.report.PlayerReport.Moderator;
+import dev.xzudev.staffdesk.storage.SnapshotLimits;
 import java.io.*;
 import java.nio.file.*;
 import java.time.Clock;
@@ -30,19 +31,18 @@ public final class PlayerNoteStore {
         this.clock = Objects.requireNonNull(clock);
         Files.createDirectories(directory);
         file = directory.resolve("player-notes.dat");
-        if (Files.notExists(file)) return;
-        try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
+        if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var in = SnapshotLimits.open(file)) {
             if (in.readInt() != FORMAT) throw new IOException("Unknown player notes format");
-            int count = in.readInt();
-            if (count < 0) throw new IOException("Invalid note count");
+            int count = SnapshotLimits.count(in.readInt(), SnapshotLimits.RECORDS);
             for (int i = 0; i < count; i++) {
                 UUID player = uuid(in);
                 var author = new Moderator(uuid(in), in.readUTF());
                 notes.add(new Note(player, author, Instant.ofEpochMilli(in.readLong()), in.readUTF()));
             }
             if (in.read() != -1) throw new IOException("Trailing player note data");
-        } catch (IllegalArgumentException ex) {
-            throw new IOException("Invalid player note record", ex);
+        } catch (IOException | IllegalArgumentException ex) {
+            throw SnapshotLimits.loadFailure(file, ex);
         }
     }
 
@@ -52,14 +52,16 @@ public final class PlayerNoteStore {
 
     public synchronized Note add(UUID playerId, Moderator author, String text) throws IOException {
         var note = new Note(playerId, author, Instant.ofEpochMilli(clock.millis()), text);
+        int count = SnapshotLimits.count(notes.size() + 1, SnapshotLimits.RECORDS);
         Path tmp = Files.createTempFile(file.getParent(), "player-notes-", ".tmp");
         try {
             try (var out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
                 out.writeInt(FORMAT);
-                out.writeInt(Math.incrementExact(notes.size()));
+                out.writeInt(count);
                 for (var existing : notes) write(out, existing);
                 write(out, note);
             }
+            SnapshotLimits.checkSize(tmp);
             Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             notes.add(note);
             return note;
@@ -77,7 +79,6 @@ public final class PlayerNoteStore {
         return new UUID(in.readLong(), in.readLong());
     }
     private static void uuid(DataOutputStream out, UUID id) throws IOException {
-        out.writeLong(id.getMostSignificantBits());
-        out.writeLong(id.getLeastSignificantBits());
+        out.writeLong(id.getMostSignificantBits()); out.writeLong(id.getLeastSignificantBits());
     }
 }

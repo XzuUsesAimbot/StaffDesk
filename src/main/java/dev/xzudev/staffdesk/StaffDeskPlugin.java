@@ -7,6 +7,7 @@ import dev.xzudev.staffdesk.config.SettingsService;
 import dev.xzudev.staffdesk.gui.Dashboard;
 import dev.xzudev.staffdesk.profile.PlayerNoteStore;
 import dev.xzudev.staffdesk.report.ReportStore;
+import dev.xzudev.staffdesk.report.ReportWriter;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -17,10 +18,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.logging.Level;
 
 public final class StaffDeskPlugin extends JavaPlugin {
     private Dashboard dashboard;
+    private ReportWriter writer;
+    private final ConcurrentLinkedQueue<Runnable> feedback = new ConcurrentLinkedQueue<>();
 
     @Override
     public void onEnable() {
@@ -33,10 +37,14 @@ public final class StaffDeskPlugin extends JavaPlugin {
             Clock clock = Clock.systemUTC();
             ReportStore store = new ReportStore(directory, clock);
             PlayerNoteStore notes = new PlayerNoteStore(directory, clock);
-            ReportCommand reporting = new ReportCommand(settings, store, getServer(), getLogger());
+            writer = new ReportWriter();
+            ReportCommand reporting = new ReportCommand(settings, store, getServer(), getLogger(), writer, feedback::add);
+            getServer().getScheduler().runTaskTimer(this, this::deliverFeedback, 1L, 1L);
             dashboard = new Dashboard(this, settings, store);
             register("staffdesk", new StaffDeskCommand(settings, version, getLogger(), dashboard::open));
-            register("staffprofile", new ProfileCommand(getServer(), store, notes, getLogger()));
+            var profile = new ProfileCommand(getServer(), store, notes, getLogger(), writer, feedback::add);
+            getServer().getPluginManager().registerEvents(profile.lookup(), this);
+            register("staffprofile", profile);
             register("report", reporting);
             register("reports", reporting);
             getLogger().info("StaffDesk " + version + " ready. Settings, reports and player notes loaded.");
@@ -44,6 +52,10 @@ public final class StaffDeskPlugin extends JavaPlugin {
             getLogger().log(Level.SEVERE, "StaffDesk initialization failed; disabling plugin.", ex);
             getServer().getPluginManager().disablePlugin(this);
         }
+    }
+
+    private void deliverFeedback() {
+        for (Runnable task; (task = feedback.poll()) != null;) task.run();
     }
 
     private void register(String name, TabExecutor handler) {
@@ -54,6 +66,8 @@ public final class StaffDeskPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (writer != null) writer.close();
+        deliverFeedback();
         if (dashboard != null) dashboard.shutdown();
         getLogger().info("StaffDesk stopped.");
     }

@@ -1,5 +1,5 @@
 name: StaffDesk
-version: '0.5.0'
+version: '1.0.0'
 main: dev.xzudev.staffdesk.StaffDeskPlugin
 api-version: '1.21.11'
 author: XzuDev

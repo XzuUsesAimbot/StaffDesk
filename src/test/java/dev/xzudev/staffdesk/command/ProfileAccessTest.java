@@ -11,8 +11,8 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProfileAccessTest {
-    // No server or store: denied requests must return before even resolving the target.
-    private final ProfileCommand command = new ProfileCommand(null, null, null, null);
+    // Denied requests must return before resolving the target or submitting a write.
+    private final ProfileCommand command = new ProfileCommand(null, null, null, null, null, null);
 
     private CommandSender sender(Set<String> grants, List<String> messages) {
         return (CommandSender) Proxy.newProxyInstance(CommandSender.class.getClassLoader(),

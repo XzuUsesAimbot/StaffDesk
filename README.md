@@ -1,73 +1,117 @@
+![StaffDesk banner](assets/banner.png)
+
 # StaffDesk
 
-StaffDesk 0.5.0 by XzuDev is a moderation plugin for Paper 1.21.11 and Java 21. Players report incidents; staff manage individual cases and review a player's moderation history across cases. See the [changelog](CHANGELOG.md) for release details.
+![Version: 1.0.0 (unreleased)](https://img.shields.io/badge/version-1.0.0%20%28unreleased%29-blue) ![Java 21](https://img.shields.io/badge/Java-21-orange) ![Paper 1.21.11](https://img.shields.io/badge/Paper-1.21.11-blue) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green)](https://www.gnu.org/licenses/gpl-3.0.html)
 
-## Build and upgrade
+StaffDesk is an in-game moderation plugin for Paper, developed by **XzuDev**. A player can report an incident without leaving the game. Staff can then claim the case, review the players’ histories and record how the incident was resolved.
 
-Run `mvn clean verify` from the project root with Maven and JDK 21. A successful build produces `target/StaffDesk-0.5.0.jar`. Paper provides the API at runtime. Stop the server, back up `plugins/StaffDesk`, replace the old plugin JAR in `plugins`, then start Paper. Keep the existing data directory: older reports remain readable without manual conversion. Older reports have no retroactive staff audit trail.
+**Release status:** v1.0.0 has not yet been published. Check the [official download page](https://github.com/XzuUsesAimbot/StaffDesk/releases) for published builds or see the [changelog](CHANGELOG.md) for project changes.
 
-## Player profiles and confidential notes
+## Feature overview
 
-Choose player search in the dashboard, then type a player's name or full UUID in chat without a slash. While the prompt is active, your answer is intercepted instead of broadcast. Type `cancel` to leave the search. Once you receive the timeout notice, normal public chat has resumed; start another search before entering a name. You can also use `/staffprofile <player|uuid>` directly. Both methods support online and previously joined players.
+- **Report intake:** Players report a visible online player with a reason. A configurable cooldown limits submissions, and designated staff can receive notifications.
+- **Case management:** Browse open or closed cases in the dashboard, set priorities and assign a moderator. Case notes and timestamped staff actions stay with the incident after closure.
+- **Player history:** Look up a player by name or UUID to review both reports they submitted and reports filed against them.
+- **Confidential player notes:** Record context that spans multiple cases on the player’s profile. Separate permissions control who can read and add these notes.
 
-The profile shows the username, online status, open, closed and total report counts, and separate counts for reports submitted by and against the player. The UUID identifies the profile internally but is not printed. Staff with note-view access also see notes or an empty-state message. In game, select **View History** for individual reports, **Add Note** to prepare a note command (requires note-add access), or **Dashboard** to return.
+## In-game tour
 
-All profile commands require `staffdesk.profile`. Grant the additional permissions independently:
+![StaffDesk moderation dashboard](assets/dashboard.png)
 
-| Action | Additional permission |
-| --- | --- |
-| `/staffprofile <player|uuid>` or `/staffprofile <player|uuid> history` | `staffdesk.reports` |
-| `/staffprofile <player|uuid> notes` | `staffdesk.profile.notes.view` |
-| `/staffprofile <player|uuid> addnote <text>` (in game) | `staffdesk.profile.notes.add` |
+**Dashboard** — Start here to browse cases or look up a player.
 
-Use `/reports note` for information about one incident. Use `/staffprofile … addnote` for information staff should retain about a player across cases. Player notes record the staff author's identity and time. Report access alone does not grant access to player notes. Restrict access to plugin files, command logs and backups as well as permissions in game.
+![In-game reports view](assets/reports.png)
+
+**Reports** — Review the case queue, check priorities and see which moderator is handling an incident.
+
+![StaffDesk player profile](assets/player-profile.png)
+
+**Player profile** — Review a player’s report totals and open their history for individual incidents.
+
+![Confidential staff notes view](assets/staff-notes.png)
+
+**Staff notes** — Read attributed, timestamped notes about a player separately from the notes on a single case.
+
+[Watch the StaffDesk demonstration (MP4)](assets/staffdesk-showcase.mp4)
+
+## Installation and upgrade
+
+StaffDesk targets **Java 21 and Paper API 1.21.11** and was manually tested on **Paper 1.21.11 with Java 21**. Other server implementations and versions are unverified.
+
+1. **Build the unreleased version.** From the project root, check that `mvn -version` reports Java 21, then run `mvn clean verify`. Use `target/StaffDesk-1.0.0.jar` only after a successful build.
+2. **Stop Paper before installing.** For a fresh install, place the JAR in `plugins/`. For an upgrade, first back up the existing JAR and the entire `plugins/StaffDesk/` directory. Replace the old JAR rather than installing two versions. Keep the existing data directory and customized YAML files.
+3. **Verify the installation.** Start Paper, check the log and run `/staffdesk version`. After an upgrade, check a known report and player profile. Legacy reports load without manual conversion but have no retroactive audit history.
+
+**Rollback:** Stop Paper and restore the matching JAR and data backup together.
 
 ## Commands and permissions
+
+Help, version and report submission default to everyone; all other permissions default to operators. Grant only the actions each role needs.
 
 | Command | Purpose | Permission |
 | --- | --- | --- |
 | `/staffdesk help` | Show help | `staffdesk.help` |
-| `/staffdesk version` | Show version | `staffdesk.version` |
+| `/staffdesk version` | Show installed version | `staffdesk.version` |
 | `/staffdesk reload` | Reload settings and messages | `staffdesk.reload` |
-| `/staffdesk gui` | Open the dashboard in game | `staffdesk.reports` |
+| `/staffdesk gui` | Open the moderation dashboard in game | `staffdesk.reports` |
 | `/report <player> <reason>` | Report a visible online player in game | `staffdesk.report` |
 
-Help, version and report submission are available to everyone by default. Other permissions default to operators. Every command below requires `staffdesk.reports`; the last column lists **additional** permissions. Changes must be made in game so the history can identify the responsible staff UUID.
+Players cannot report themselves or file a second open report against the same target. `staffdesk.reports.notify` delivers submission notices to online staff; it does not grant access to cases.
+
+### Report management
+
+Every command below requires `staffdesk.reports`. Changes require an in-game moderator and an open case; closed cases remain readable.
 
 | Command | Purpose | Additional permission |
 | --- | --- | --- |
-| `/reports` | List open reports, newest first | None |
-| `/reports view <id>` | Inspect a report, including closed reports | None |
-| `/reports history <id>` | Read timestamped staff actions and internal notes | None |
-| `/reports claim <id>` | Take an unassigned report | `staffdesk.reports.claim` |
+| `/reports` | List open cases, newest first | None |
+| `/reports view <id>` | Inspect case details | None |
+| `/reports history <id>` | Read timestamped staff actions and case notes | None |
+| `/reports claim <id>` | Take an unassigned case | `staffdesk.reports.claim` |
 | `/reports unclaim <id>` | Release your own claim | `staffdesk.reports.claim` |
-| `/reports assign <id> <moderator>` | Assign an open report or replace its current moderator | `staffdesk.reports.assign` |
+| `/reports assign <id> <moderator>` | Assign or transfer a case | `staffdesk.reports.assign` |
 | `/reports priority <id> <level>` | Set `low`, `normal`, `high` or `urgent` | `staffdesk.reports.priority` |
-| `/reports note <id> <text>` | Append an internal report note | `staffdesk.reports.note` |
-| `/reports close <id>` | Resolve the report and retain its history | `staffdesk.reports.close` |
+| `/reports note <id> <text>` | Append an internal note about this incident | `staffdesk.reports.note` |
+| `/reports close <id>` | Resolve the case and retain its history | `staffdesk.reports.close` |
 
-For example, `/reports claim 12` takes report 12 only if available. Record the follow-up with `/reports note 12 Reviewed chat logs`, then resolve it with `/reports close 12`. Reserve `staffdesk.reports.assign` for senior staff: unlike claiming, assignment can transfer another moderator's report. The recipient must be online, visible to the sender, and have both `staffdesk.reports` and `staffdesk.reports.claim`.
+Assignment can replace another moderator’s claim. The recipient must be online, visible to the sender and have both report access and claim permission.
 
-Players cannot report themselves or submit a second open report against the same target. Online staff with `staffdesk.reports.notify` receive submission notifications; this alone does not grant inspection rights.
+In the dashboard, browse paginated open or closed case cards, inspect priority and assignment, open participant profiles, or use the management controls. Assignment and note controls prompt for a command; closure requires confirmation. **Back** cancels confirmation; **Refresh** updates the view.
 
-## Dashboard
+### Player lookup, history and confidential notes
 
-Open `/staffdesk gui` and choose open or closed reports. Browse the paginated cards for status, priority and assigned moderator, then select a report for details. Use profile controls to review a participant's broader report history. Assignment and report-note controls offer command prompts so you can supply a moderator or text. To resolve a report, review the closure and confirm. Back leaves confirmation without closing the report. Refresh updates the view.
+Every profile command requires `staffdesk.profile` plus the permission shown below. Replace `<player>` with a name or full UUID.
+
+| Command | Purpose | Additional permission |
+| --- | --- | --- |
+| `/staffprofile <player>` | Show name, visible online status, open/closed totals and submitted/received counts | `staffdesk.reports` |
+| `/staffprofile <player> history [page]` | Browse reports submitted by, then against, the player | `staffdesk.reports` |
+| `/staffprofile <player> notes [page]` | Read attributed, timestamped player notes, newest first | `staffdesk.profile.notes.view` |
+| `/staffprofile <player> addnote <text>` | Append a confidential cross-case note in game | `staffdesk.profile.notes.add` |
+
+**Pagination and access:** History and notes start on page 1 and display up to **8 entries per page**. Click Previous or Next when available, or enter a positive page number. An out-of-range request reports the last page. Profiles show the first notes page only with note-view permission; in-game controls offer history, note entry (if permitted) and a return to the dashboard. Restrict access to command logs, backups and data files as well as in-game permissions.
+
+**Name lookup:** StaffDesk checks online players and Paper’s cache before consulting a case-insensitive local index. The first cache miss can scan the server’s known offline players once; joins update the index, including name changes. Unknown players cannot be looked up as existing profiles. Try a full UUID if a name is stale. Tab completion respects access and player visibility.
+
+**Dashboard search:** Enter a name or full UUID in chat without a slash. Input is intercepted while the prompt is active; type `cancel` to leave. **After timeout, chat is public again.** Reopen the prompt or use `/staffprofile` directly.
 
 ## Configuration
 
-In `plugins/StaffDesk/config.yml`, `profile-search-timeout-seconds` controls how long the dashboard waits for search input (default `30`; must be positive). `report-cooldown-seconds` controls the interval between successful submissions by one player (default `60`; `0` disables it). `message-prefix` controls the chat prefix. Assignments, priorities and report-specific notes are saved with reports. Player notes are stored separately; neither belongs in the configuration file.
+Edit `plugins/StaffDesk/config.yml`:
 
-Customize `plugins/StaffDesk/messages.yml` using the bundled file as a reference. Preserve placeholders such as `{count}`, `{name}` and `{id}`. `icon-*` values are Paper item material names. For example:
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `message-prefix` | `'[StaffDesk] '` | Prefix for configured chat messages; `''` disables it |
+| `report-cooldown-seconds` | `60` | Seconds between successful reports by one player; use a nonnegative integer (`0` disables the cooldown) |
+| `profile-search-timeout-seconds` | `30` | Seconds to answer a dashboard search; use a positive integer |
 
-```yaml
-gui-dashboard: 'Moderation desk'
-gui-count: 'Total: {count}'
-icon-open: WRITABLE_BOOK
-```
+The bundled [`messages.yml`](src/main/resources/messages.yml) is the full reference for customizable messages, labels and `icon-*` material names. Edit the server copy, retaining placeholders such as `{count}`, `{name}` and `{id}`. Missing newer keys use bundled defaults. Run `/staffdesk reload` and refresh or reopen the dashboard. Reports and notes are saved separately from configuration.
 
-Missing new language keys use bundled defaults. Run `/staffdesk reload`, then refresh or reopen the dashboard. If validation fails, the previous settings remain active.
+## Troubleshooting and limits
 
-## Source and license
-
-Under `dev.xzudev.staffdesk`, `command` handles commands and completion, `gui` implements dashboard views, `profile` manages player history and notes, `report` manages report records and storage, and `config` loads settings. Tests live in `src/test/java`. Licensed under the [GNU General Public License version 3](https://www.gnu.org/licenses/gpl-3.0.html).
+- **Plugin not loaded:** Check startup errors, the Java version used by Paper and that only one StaffDesk JAR is installed.
+- **Action unavailable:** Check both the base and action permissions, whether the case is open, and whether the action requires a player rather than console. Player-note view and add permissions are independent of case-note access.
+- **Reload rejected:** The previous settings remain active. Check the named YAML key, value type and indentation; compare against bundled defaults.
+- **Storage error:** Check the log, free space and directory write permissions. Snapshot limits are 16 MiB and 50,000 top-level records per snapshot, and 10,000 audit events per report. If loading fails, stop Paper, preserve the affected file and restore a known-good backup within the limits. Do not delete the data directory to force startup.
+- **Large histories:** Profile history and notes are paginated; `/reports` and `/reports history <id>` print their full matching lists. Use dashboard case pages for browsing large queues.

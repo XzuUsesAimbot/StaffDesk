@@ -17,9 +17,16 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Chat handlers only claim prompts and suppress delivery; lookup and feedback run on the server thread. */
 final class ProfileSearch implements Listener {
-    private static final class Prompt {
-        boolean claimed;
-        BukkitTask timeout;
+    static final class Prompt {
+        private boolean claimed;
+        private BukkitTask timeout;
+
+        synchronized boolean consume(Runnable suppressDelivery) {
+            if (claimed) return false;
+            claimed = true;
+            suppressDelivery.run();
+            return true;
+        }
     }
     private final ConcurrentHashMap<UUID, Prompt> prompts = new ConcurrentHashMap<>();
     private final Plugin plugin;
@@ -54,10 +61,10 @@ final class ProfileSearch implements Listener {
         Prompt prompt = prompts.get(id);
         if (prompt == null) return;
         synchronized (prompt) {
-            event.setCancelled(true);
-            event.viewers().clear();
-            if (prompt.claimed || prompts.get(id) != prompt) return;
-            prompt.claimed = true;
+            if (prompts.get(id) != prompt || !prompt.consume(() -> {
+                event.setCancelled(true);
+                event.viewers().clear();
+            })) return;
         }
         String input = PlainTextComponentSerializer.plainText().serialize(event.originalMessage()).strip();
         plugin.getServer().getScheduler().runTask(plugin, () -> {
@@ -77,8 +84,11 @@ final class ProfileSearch implements Listener {
     }
 
     private void clear(UUID id) {
-        Prompt prompt = prompts.remove(id);
-        if (prompt != null) prompt.timeout.cancel();
+        Prompt prompt = prompts.get(id);
+        if (prompt == null) return;
+        synchronized (prompt) {
+            if (prompts.remove(id, prompt)) prompt.timeout.cancel();
+        }
     }
 
     @EventHandler public void quit(PlayerQuitEvent event) { clear(event.getPlayer().getUniqueId()); }

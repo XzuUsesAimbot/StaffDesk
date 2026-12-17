@@ -2,19 +2,19 @@ package dev.xzudev.staffdesk.command;
 
 import dev.xzudev.staffdesk.config.DeskSettings;
 import dev.xzudev.staffdesk.config.SettingsService;
-import dev.xzudev.staffdesk.report.PlayerReport;
-import dev.xzudev.staffdesk.report.ReportStore;
+import dev.xzudev.staffdesk.report.*;
 import org.bukkit.Server;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
-
-import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executor;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 
-public record ReportCommand(SettingsService settings, ReportStore store, Server server, Logger logger) implements TabExecutor {
+public record ReportCommand(SettingsService settings, ReportStore store, Server server, Logger logger,
+                            ReportWriter writer, Executor feedback) implements TabExecutor {
     private static final List<String> ACTIONS = List.of("view", "history", "claim", "unclaim", "assign", "priority", "note", "close");
     private static boolean readOnly(String action) { return action.equals("view") || action.equals("history"); }
     private static boolean allowed(CommandSender sender, String action) {
@@ -22,38 +22,45 @@ public record ReportCommand(SettingsService settings, ReportStore store, Server 
     }
     private static boolean moderator(Player p) { return p.hasPermission("staffdesk.reports") && p.hasPermission("staffdesk.reports.claim"); }
 
-    @Override
-    public boolean onCommand(CommandSender sender, Command command, String alias, String[] args) {
+    @Override public boolean onCommand(CommandSender sender, Command command, String alias, String[] args) {
         var m = settings.current();
-        String response;
-        try {
-            boolean submit = command.getName().equalsIgnoreCase("report");
-            if (!sender.hasPermission(submit ? "staffdesk.report" : "staffdesk.reports")) response = "no-permission";
-            else response = submit ? submit(sender, args, m) : manage(sender, args, m);
-        } catch (ReportStore.Rejected ex) {
-            response = "report-" + ex.reason().name().toLowerCase(Locale.ROOT).replace('_', '-');
-        } catch (IOException ex) {
-            logger.log(Level.SEVERE, "Could not persist report change", ex);
-            response = "report-storage-error";
-        }
+        boolean submit = command.getName().equalsIgnoreCase("report");
+        String response = !sender.hasPermission(submit ? "staffdesk.report" : "staffdesk.reports") ? "no-permission"
+                : submit ? submit(sender, args, m) : manage(sender, args, m);
         if (response != null) sender.sendMessage(m.message(response));
         return true;
     }
 
-    private String submit(CommandSender sender, String[] args, DeskSettings m) throws IOException, ReportStore.Rejected {
+    private String save(Player sender, DeskSettings m, String key, Callable<PlayerReport> transaction) {
+        writer.submit(transaction).whenCompleteAsync((r, error) -> {
+            if (error instanceof ReportStore.Rejected ex) {
+                sender.sendMessage(m.message("report-" + ex.reason().name().toLowerCase(Locale.ROOT).replace('_', '-')));
+            } else if (error != null) {
+                logger.log(Level.SEVERE, "Could not persist report change", error);
+                sender.sendMessage(m.message("report-storage-error"));
+            } else {
+                sender.sendMessage(format(m, key, r));
+                if (key.equals("report-created")) {
+                    String notice = format(m, "report-notify", r);
+                    for (var staff : server.getOnlinePlayers()) if (staff.hasPermission("staffdesk.reports.notify")) staff.sendMessage(notice);
+                }
+            }
+        }, feedback);
+        return null;
+    }
+
+    private String submit(CommandSender sender, String[] args, DeskSettings m) {
         if (!(sender instanceof Player p)) return "report-player-only";
         if (args.length < 2) return "report-usage";
         var target = server.getPlayerExact(args[0]);
         if (target == null || !p.canSee(target)) return "report-target-missing";
         var reason = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).strip();
-        var r = store.create(p.getUniqueId(), p.getName(), target.getUniqueId(), target.getName(), reason, m.cooldownSeconds());
-        p.sendMessage(format(m, "report-created", r));
-        String notice = format(m, "report-notify", r);
-        for (var staff : server.getOnlinePlayers()) if (staff.hasPermission("staffdesk.reports.notify")) staff.sendMessage(notice);
-        return null;
+        UUID actor = p.getUniqueId(), targetId = target.getUniqueId();
+        String name = p.getName(), targetName = target.getName();
+        return save(p, m, "report-created", () -> store.create(actor, name, targetId, targetName, reason, m.cooldownSeconds()));
     }
 
-    private String manage(CommandSender sender, String[] args, DeskSettings m) throws IOException, ReportStore.Rejected {
+    private String manage(CommandSender sender, String[] args, DeskSettings m) {
         if (args.length == 0) {
             var rows = store.newestFirst().stream().filter(r -> !r.closed()).toList();
             if (rows.isEmpty()) return "reports-empty";
@@ -84,27 +91,33 @@ public record ReportCommand(SettingsService settings, ReportStore store, Server 
         }
         if (!(sender instanceof Player p)) return "report-staff-player-only";
         var actor = p.getUniqueId();
-        PlayerReport updated;
+        Callable<PlayerReport> change;
         switch (action) {
-            case "claim" -> updated = store.claim(id, new PlayerReport.Moderator(actor, p.getName()));
-            case "unclaim" -> updated = store.unclaim(id, actor);
+            case "claim" -> {
+                var mod = new PlayerReport.Moderator(actor, p.getName());
+                change = () -> store.claim(id, mod);
+            }
+            case "unclaim" -> change = () -> store.unclaim(id, actor);
             case "assign" -> {
                 var target = server.getPlayerExact(args[2]);
                 if (target == null || !p.canSee(target) || !moderator(target)) return "report-moderator-missing";
-                updated = store.assign(id, actor, new PlayerReport.Moderator(target.getUniqueId(), target.getName()));
+                var mod = new PlayerReport.Moderator(target.getUniqueId(), target.getName());
+                change = () -> store.assign(id, actor, mod);
             }
             case "priority" -> {
                 PlayerReport.Priority priority;
                 try { priority = PlayerReport.Priority.valueOf(args[2].toUpperCase(Locale.ROOT)); }
                 catch (IllegalArgumentException ex) { return "report-invalid-priority"; }
-                updated = store.priority(id, actor, priority);
+                change = () -> store.priority(id, actor, priority);
             }
-            case "note" -> updated = store.note(id, actor, String.join(" ", Arrays.copyOfRange(args, 2, args.length)));
-            case "close" -> updated = store.close(id, actor);
+            case "note" -> {
+                String text = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
+                change = () -> store.note(id, actor, text);
+            }
+            case "close" -> change = () -> store.close(id, actor);
             default -> throw new IllegalStateException(action);
         }
-        sender.sendMessage(format(m, action.equals("close") ? "report-closed" : "report-updated", updated));
-        return null;
+        return save(p, m, action.equals("close") ? "report-closed" : "report-updated", change);
     }
 
     private static String format(DeskSettings m, String key, PlayerReport r) {
@@ -116,8 +129,7 @@ public record ReportCommand(SettingsService settings, ReportStore store, Server 
                 .replace("{target}", r.targetName()).replace("{reason}", r.reason());
     }
 
-    @Override
-    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+    @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 0) return List.of();
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         Stream<String> values;

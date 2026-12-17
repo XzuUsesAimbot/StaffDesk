@@ -7,30 +7,34 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import dev.xzudev.staffdesk.report.PlayerReport.*;
+import dev.xzudev.staffdesk.storage.SnapshotLimits;
 
-/** Local snapshot store. Mutations become visible only after atomic replacement succeeds. */
+/** Serialized mutations publish a new read-only snapshot only after atomic replacement. */
 public final class ReportStore {
     private static final int LEGACY = 0x53445231, FORMAT = 0x53445232;
     private final Path file;
     private final Clock clock;
-    private final NavigableMap<Long, PlayerReport> reports = new TreeMap<>();
+    // Maps are never modified after publication. Readers need not wait for disk I/O.
+    private volatile NavigableMap<Long, PlayerReport> reports = Collections.emptyNavigableMap();
 
     public ReportStore(Path directory, Clock clock) throws IOException {
         Files.createDirectories(directory);
         this.clock = Objects.requireNonNull(clock);
         file = directory.resolve("reports.dat");
-        if (Files.notExists(file)) return;
-        try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
+        if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var in = SnapshotLimits.open(file)) {
             int format = in.readInt();
             if (format != FORMAT && format != LEGACY) throw new IOException("Unknown reports.dat format");
-            int count = count(in);
+            int count = SnapshotLimits.count(in.readInt(), SnapshotLimits.RECORDS);
+            var loaded = new TreeMap<Long, PlayerReport>();
             for (int i = 0; i < count; i++) {
                 var report = read(in, format);
-                if (reports.putIfAbsent(report.id(), report) != null) throw new IOException("Duplicate report ID");
+                if (loaded.putIfAbsent(report.id(), report) != null) throw new IOException("Duplicate report ID");
             }
             if (in.read() != -1) throw new IOException("Trailing report data");
-        } catch (IllegalArgumentException ex) {
-            throw new IOException("Invalid report record", ex);
+            reports = loaded;
+        } catch (IOException | IllegalArgumentException ex) {
+            throw SnapshotLimits.loadFailure(file, ex);
         }
     }
 
@@ -43,18 +47,13 @@ public final class ReportStore {
         Moderator owner = flag(in) ? new Moderator(uuid(in), in.readUTF()) : null;
         Priority level = Priority.valueOf(in.readUTF());
         List<Event> events = new ArrayList<>();
-        for (int remaining = count(in); remaining > 0; remaining--) {
+        for (int remaining = SnapshotLimits.count(in.readInt(), SnapshotLimits.EVENTS); remaining > 0; remaining--) {
             events.add(new Event(instant(in), uuid(in), Action.valueOf(in.readUTF()), in.readUTF()));
         }
         return new PlayerReport(id, reporter, name, target, targetName, reason, created, closed, owner, level, events);
     }
 
     private static Instant instant(DataInputStream in) throws IOException { return Instant.ofEpochMilli(in.readLong()); }
-    private static int count(DataInputStream in) throws IOException {
-        int n = in.readInt();
-        if (n < 0) throw new IOException("Invalid record count");
-        return n;
-    }
     private static boolean flag(DataInputStream in) throws IOException {
         return switch (in.readUnsignedByte()) {
             case 0 -> false;
@@ -96,8 +95,8 @@ public final class ReportStore {
         return commit(report);
     }
 
-    public synchronized Optional<PlayerReport> find(long id) { return Optional.ofNullable(reports.get(id)); }
-    public synchronized List<PlayerReport> newestFirst() { return List.copyOf(reports.descendingMap().values()); }
+    public Optional<PlayerReport> find(long id) { return Optional.ofNullable(reports.get(id)); }
+    public List<PlayerReport> newestFirst() { return List.copyOf(reports.descendingMap().values()); }
 
     private PlayerReport open(long id) throws Rejected {
         var r = reports.get(id);
@@ -146,19 +145,25 @@ public final class ReportStore {
     }
 
     private PlayerReport commit(PlayerReport change) throws IOException {
+        int count = SnapshotLimits.count(reports.size() + (reports.containsKey(change.id()) ? 0 : 1), SnapshotLimits.RECORDS);
+        SnapshotLimits.count(change.history().size(), SnapshotLimits.EVENTS);
+        var next = new TreeMap<>(reports);
+        next.put(change.id(), change);
         Path tmp = Files.createTempFile(file.getParent(), "reports-", ".tmp");
         try {
             try (var out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
-                boolean append = !reports.containsKey(change.id());
                 out.writeInt(FORMAT);
-                out.writeInt(Math.addExact(reports.size(), append ? 1 : 0));
-                for (var report : reports.values()) write(out, report.id() == change.id() ? change : report);
-                if (append) write(out, change);
+                out.writeInt(count);
+                for (var report : next.values()) write(out, report);
             }
+            SnapshotLimits.checkSize(tmp);
             Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            reports.put(change.id(), change);
-            return change;
-        } finally { Files.deleteIfExists(tmp); }
+        } catch (IOException | RuntimeException ex) {
+            try { Files.deleteIfExists(tmp); } catch (IOException cleanup) { ex.addSuppressed(cleanup); }
+            throw ex;
+        }
+        reports = next;
+        return change;
     }
 
     private static void write(DataOutputStream out, PlayerReport r) throws IOException {
