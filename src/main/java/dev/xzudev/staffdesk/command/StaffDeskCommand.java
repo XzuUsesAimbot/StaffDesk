@@ -50,6 +50,11 @@ public final class StaffDeskCommand implements TabExecutor {
                 for (String label : DeskAction.visible("", sender::hasPermission)) {
                     sender.sendMessage(messages.message("help-" + label));
                 }
+                if (sender.hasPermission(ProfileCommand.PROFILE)) {
+                    if (sender.hasPermission("staffdesk.reports")) sender.sendMessage("/staffprofile <player|uuid> history - Show reports by and against this player.");
+                    if (sender.hasPermission(ProfileCommand.VIEW)) sender.sendMessage("/staffprofile <player|uuid> notes - Read confidential player notes.");
+                    if (sender instanceof Player && sender.hasPermission(ProfileCommand.ADD)) sender.sendMessage("/staffprofile <player|uuid> addnote <text> - Save a confidential player note.");
+                }
             }
             case VERSION -> sender.sendMessage(messages.message("version").replace("{version}", version));
             case RELOAD -> {

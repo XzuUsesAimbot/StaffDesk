@@ -1,5 +1,5 @@
 name: StaffDesk
-version: '0.3.0'
+version: '0.5.0'
 main: dev.xzudev.staffdesk.StaffDeskPlugin
 api-version: '1.21.11'
 author: XzuDev
@@ -8,15 +8,28 @@ commands:
   staffdesk:
     description: Access StaffDesk information, dashboard and administration.
     usage: /staffdesk [help|version|reload|gui]
+  staffprofile:
+    description: Inspect player moderation history and manage confidential player notes.
+    usage: '/staffprofile <player|uuid> [history|notes|addnote <text>]'
+    permission: staffdesk.profile
   report:
     description: Report a player to the staff team.
     usage: /report <player> <reason>
     permission: staffdesk.report
   reports:
-    description: List open reports, inspect a report or close a report.
-    usage: /reports [view <id>|close <id>]
+    description: List, inspect and manage staff reports.
+    usage: '/reports [view|history|claim|unclaim|close <id> | assign <id> <moderator> | priority <id> <level> | note <id> <text>]'
     permission: staffdesk.reports
 permissions:
+  staffdesk.profile:
+    description: Access moderation profiles. Reading report history also requires staffdesk.reports.
+    default: op
+  staffdesk.profile.notes.view:
+    description: Read confidential player notes on profiles.
+    default: op
+  staffdesk.profile.notes.add:
+    description: Append an attributed player note in game.
+    default: op
   staffdesk.help:
     description: View available StaffDesk commands.
     default: true
@@ -30,7 +43,19 @@ permissions:
     description: Submit player reports.
     default: true
   staffdesk.reports:
-    description: List and view reports using commands or the staff dashboard.
+    description: List and inspect reports, including their internal history.
+    default: op
+  staffdesk.reports.claim:
+    description: Claim unassigned reports and release your own claims.
+    default: op
+  staffdesk.reports.assign:
+    description: Assign or reassign reports to eligible online moderators.
+    default: op
+  staffdesk.reports.priority:
+    description: Change report priorities.
+    default: op
+  staffdesk.reports.note:
+    description: Add internal staff notes to reports.
     default: op
   staffdesk.reports.close:
     description: Close reports when granted staffdesk.reports access.

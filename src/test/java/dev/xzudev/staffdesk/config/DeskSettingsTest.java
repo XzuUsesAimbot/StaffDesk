@@ -28,6 +28,20 @@ class DeskSettingsTest {
         Files.writeString(directory.resolve("config.yml"), "message-prefix: '[Desk] '\n");
         DeskSettings updated = DeskSettings.load(directory);
         assertEquals("[Desk] " + original.messages().get("version"), updated.message("version"));
+        assertEquals(30, updated.searchTimeoutSeconds());
+    }
+
+    @Test
+    void searchTimeoutMustBeAPositiveInteger() throws Exception {
+        copyDefault("messages.yml");
+        String config = "message-prefix: ''\nprofile-search-timeout-seconds: ";
+        Path path = directory.resolve("config.yml");
+        Files.writeString(path, config + "7\n");
+        assertEquals(7, DeskSettings.load(directory).searchTimeoutSeconds());
+        for (String invalid : new String[]{"0", "-1", "soon", "1.5"}) {
+            Files.writeString(path, config + invalid + "\n");
+            assertThrows(InvalidConfigurationException.class, () -> DeskSettings.load(directory));
+        }
     }
 
     @Test

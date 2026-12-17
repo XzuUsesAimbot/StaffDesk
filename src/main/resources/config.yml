@@ -1,5 +1,14 @@
+# StaffDesk 0.5.0 | XzuDev
+# Existing settings remain compatible. Configure staff access through permissions.
+# Player profile notes are separate from notes attached to individual reports.
+# Neither kind of note belongs in this configuration file.
+
 # Prefix prepended to StaffDesk chat messages. Use '' to disable.
 message-prefix: '[StaffDesk] '
 
 # Minimum seconds between successful reports by the same player. 0 disables the cooldown.
+# This applies to report submissions, not staff management actions.
 report-cooldown-seconds: 60
+
+# Seconds to wait for private dashboard search input (positive integer).
+profile-search-timeout-seconds: 30

@@ -9,13 +9,19 @@ import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 
 import java.io.IOException;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 
 public record ReportCommand(SettingsService settings, ReportStore store, Server server, Logger logger) implements TabExecutor {
+    private static final List<String> ACTIONS = List.of("view", "history", "claim", "unclaim", "assign", "priority", "note", "close");
+    private static boolean readOnly(String action) { return action.equals("view") || action.equals("history"); }
+    private static boolean allowed(CommandSender sender, String action) {
+        return ACTIONS.contains(action) && (readOnly(action) || sender.hasPermission("staffdesk.reports." + (action.equals("unclaim") ? "claim" : action)));
+    }
+    private static boolean moderator(Player p) { return p.hasPermission("staffdesk.reports") && p.hasPermission("staffdesk.reports.claim"); }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String alias, String[] args) {
         var m = settings.current();
@@ -55,24 +61,56 @@ public record ReportCommand(SettingsService settings, ReportStore store, Server 
             for (var r : rows) sender.sendMessage(format(m, "report-row", r));
             return null;
         }
-        boolean close = args[0].equalsIgnoreCase("close");
-        if (args.length != 2 || !(close || args[0].equalsIgnoreCase("view"))) return "reports-usage";
-        if (close && !sender.hasPermission("staffdesk.reports.close")) return "no-permission";
+        String action = args[0].toLowerCase(Locale.ROOT);
+        if (!ACTIONS.contains(action)) return "reports-usage";
+        if (!allowed(sender, action)) return "no-permission";
+        int required = switch (action) { case "assign", "priority", "note" -> 3; default -> 2; };
+        if (args.length < required || args.length > required && !action.equals("note")) return "reports-usage";
         long id;
         try {
             if (!args[1].matches("[0-9]+")) return "report-invalid-id";
             id = Long.parseLong(args[1]);
             if (id <= 0) return "report-invalid-id";
         } catch (NumberFormatException ex) { return "report-invalid-id"; }
-        var r = close ? store.close(id) : store.find(id).orElse(null);
-        if (r == null) return "report-not-found";
-        sender.sendMessage(format(m, close ? "report-closed" : "report-detail", r));
+        if (readOnly(action)) {
+            var r = store.find(id).orElse(null);
+            if (r == null) return "report-not-found";
+            sender.sendMessage(format(m, "report-detail", r));
+            if (action.equals("history")) {
+                if (r.history().isEmpty()) return "report-history-empty";
+                for (var e : r.history()) sender.sendMessage(m.message("report-event").replace("{time}", e.at().toString()).replace("{actor}", e.staffId().toString()).replace("{action}", e.action().name()).replace("{detail}", e.detail()));
+            }
+            return null;
+        }
+        if (!(sender instanceof Player p)) return "report-staff-player-only";
+        var actor = p.getUniqueId();
+        PlayerReport updated;
+        switch (action) {
+            case "claim" -> updated = store.claim(id, new PlayerReport.Moderator(actor, p.getName()));
+            case "unclaim" -> updated = store.unclaim(id, actor);
+            case "assign" -> {
+                var target = server.getPlayerExact(args[2]);
+                if (target == null || !p.canSee(target) || !moderator(target)) return "report-moderator-missing";
+                updated = store.assign(id, actor, new PlayerReport.Moderator(target.getUniqueId(), target.getName()));
+            }
+            case "priority" -> {
+                PlayerReport.Priority priority;
+                try { priority = PlayerReport.Priority.valueOf(args[2].toUpperCase(Locale.ROOT)); }
+                catch (IllegalArgumentException ex) { return "report-invalid-priority"; }
+                updated = store.priority(id, actor, priority);
+            }
+            case "note" -> updated = store.note(id, actor, String.join(" ", Arrays.copyOfRange(args, 2, args.length)));
+            case "close" -> updated = store.close(id, actor);
+            default -> throw new IllegalStateException(action);
+        }
+        sender.sendMessage(format(m, action.equals("close") ? "report-closed" : "report-updated", updated));
         return null;
     }
 
     private static String format(DeskSettings m, String key, PlayerReport r) {
         return m.message(key).replace("{id}", Long.toString(r.id()))
                 .replace("{status}", m.messages().get(r.closed() ? "report-status-closed" : "report-status-open"))
+                .replace("{priority}", r.priority().name()).replace("{assignee}", r.assignee() == null ? m.messages().getOrDefault("report-unassigned", "Unassigned") : r.assignee().name())
                 .replace("{time}", r.createdAt().toString()).replace("{reporter_uuid}", r.reporterId().toString())
                 .replace("{target_uuid}", r.targetId().toString()).replace("{reporter}", r.reporterName())
                 .replace("{target}", r.targetName()).replace("{reason}", r.reason());
@@ -82,16 +120,20 @@ public record ReportCommand(SettingsService settings, ReportStore store, Server 
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 0) return List.of();
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
+        Stream<String> values;
         if (command.getName().equalsIgnoreCase("report")) {
             if (args.length != 1 || !(sender instanceof Player p) || !p.hasPermission("staffdesk.report")) return List.of();
-            return server.getOnlinePlayers().stream().filter(t -> !p.equals(t) && p.canSee(t)).map(Player::getName)
-                    .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+            values = server.getOnlinePlayers().stream().filter(t -> !p.equals(t) && p.canSee(t)).map(Player::getName);
+        } else {
+            if (!sender.hasPermission("staffdesk.reports")) return List.of();
+            String action = args[0].toLowerCase(Locale.ROOT);
+            if (args.length == 1) values = ACTIONS.stream().filter(a -> allowed(sender, a) && (readOnly(a) || sender instanceof Player));
+            else if (!allowed(sender, action) || !(sender instanceof Player) && !readOnly(action)) return List.of();
+            else if (args.length == 2) values = store.newestFirst().stream().filter(r -> readOnly(action) || !r.closed()).map(r -> Long.toString(r.id()));
+            else if (args.length == 3 && action.equals("priority")) values = Arrays.stream(PlayerReport.Priority.values()).map(p -> p.name().toLowerCase(Locale.ROOT));
+            else if (args.length == 3 && action.equals("assign") && sender instanceof Player p) values = server.getOnlinePlayers().stream().filter(t -> p.canSee(t) && moderator(t)).map(Player::getName);
+            else return List.of();
         }
-        if (!sender.hasPermission("staffdesk.reports")) return List.of();
-        boolean canClose = sender.hasPermission("staffdesk.reports.close");
-        if (args.length == 1) return (canClose ? List.of("view", "close") : List.of("view")).stream().filter(s -> s.startsWith(prefix)).toList();
-        boolean close = args[0].equalsIgnoreCase("close");
-        if (args.length != 2 || !(args[0].equalsIgnoreCase("view") || close && canClose)) return List.of();
-        return store.newestFirst().stream().filter(r -> !close || !r.closed()).map(r -> Long.toString(r.id())).filter(s -> s.startsWith(prefix)).toList();
+        return values.filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).sorted(String.CASE_INSENSITIVE_ORDER).toList();
     }
 }
